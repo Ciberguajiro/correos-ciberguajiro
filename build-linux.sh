@@ -7,9 +7,12 @@ PY=.venv/bin/python
   --name ciberguajiro-correos \
   --add-data "app/templates:app/templates" \
   --collect-submodules webview --hidden-import gi \
+  --exclude-module numpy --exclude-module Cython --exclude-module gevent \
+  --exclude-module yaml --exclude-module lxml \
   desktop.py
 
 APP=dist/ciberguajiro-correos
+rm -rf "$APP/_internal/share/icons"
 cp packaging/install-linux.sh "$APP/install-linux.sh"
 chmod +x "$APP/install-linux.sh" "$APP/ciberguajiro-correos"
 tar -C dist -czf dist/ciberguajiro-correos-linux-x86_64.tar.gz ciberguajiro-correos
