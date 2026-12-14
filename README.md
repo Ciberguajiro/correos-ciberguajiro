@@ -45,6 +45,7 @@ página **Configuración** guarda esos datos en la carpeta de usuario.
 ```bash
 .venv/bin/python desktop.py            # app de escritorio
 .venv/bin/python desktop.py --debug    # con devtools y logs
+.venv/bin/python desktop.py --no-tray  # sin icono en la bandeja del sistema
 
 .venv/bin/uvicorn app.main:app         # modo navegador en http://127.0.0.1:8000
 .venv/bin/python sync.py               # sync por CLI
@@ -77,8 +78,18 @@ carpeta.
   nunca se sirve.
 - Correos normales: se muestran como texto plano.
 - Buscar asunto/remitente/contenido con FTS5 (con fallback a `LIKE`), filtrar
-  "Solo contabilidad" y descargar el `.eml` original.
+  por "Solo contabilidad", tipo de reporte, remitente y rango de fechas, y
+  descargar el `.eml` original.
+- **Redactar**: crea un reporte nuevo (o precarga uno existente con "Crear /
+  reenviar desde este correo"). La plantilla, los valores por defecto y los
+  campos/columnas se infieren de los últimos correos de cada tipo; los totales,
+  caja, moneda y ganancia se recalculan en el servidor.
+- Envía el reporte real por SMTP al destinatario indicado (por defecto tu propio
+  email) con el mismo formato de asunto y adjunto HTML que la app contable, y
+  guarda una copia local para verla al instante.
 - `/health` informa estado de la base, versión y si hay un sync corriendo.
+- La app queda en la bandeja del sistema: cerrar la ventana la oculta y el menú
+  del icono permite **Abrir** o **Salir** (cierra la app y cancela el sync).
 - Si la ventana GTK/WebKit no puede abrir, la app cae a abrir el navegador local.
 
 ## Variables de entorno
@@ -89,6 +100,8 @@ carpeta.
 | `PASSWORD`  | —                                    |
 | `IMAP_HOST` | `imap.gmail.com`                     |
 | `IMAP_PORT` | `993`                                |
+| `SMTP_HOST` | `smtp.gmail.com`                     |
+| `SMTP_PORT` | `465`                                |
 | `MAILBOX`   | `[Gmail]/Todos`                      |
 | `MONTHS`    | `6`                                  |
 | `HOST`      | `127.0.0.1`                          |
@@ -101,14 +114,16 @@ carpeta.
 app/
   paths.py       # carpeta de datos por sistema y migración
   config.py      # lectura/escritura de credenciales
-  db.py          # SQLite y búsquedas
+  db.py          # SQLite, migraciones y búsquedas con filtros
   sanitizer.py   # HTML crudo -> reporte estructurado + texto
+  report_schema.py # plantilla dinámica y cálculo de reportes
+  sender.py      # HTML legado, MIME y envío por SMTP
   mail.py        # IMAP, dedupe y sync incremental
   sync_runner.py # controlador del worker de sync (estado en SQLite)
   sync_worker.py # proceso aparte que descarga y sanitiza
   logging_setup.py
   main.py        # FastAPI
-  templates/     # lista, detalle, configuración, acerca de, error
+  templates/     # lista, detalle, redactar, configuración, acerca de, error
 desktop.py       # ventana pywebview + uvicorn
 sync.py          # CLI de descarga
 build-linux.sh   # PyInstaller Linux

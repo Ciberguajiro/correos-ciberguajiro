@@ -24,18 +24,33 @@
       Último sync: {{ sync.new }} nuevos, {{ sync.reports }} reportes
     {%- endif -%}
   </span>
-  <a href="/" id="reloadLink" hidden>Actualizar lista</a>
+  <a href="{{ reload_url }}" id="reloadLink" hidden>Actualizar lista</a>
 </div>
 
 <form class="search" method="get" action="/">
   <input type="search" name="q" value="{{ q }}" placeholder="Buscar asunto, remitente o contenido…">
-  <select name="kind">
-    <option value="" {% if kind == "" %}selected{% endif %}>Todos</option>
+  <select name="kind" aria-label="Tipo de correo">
+    <option value="" {% if kind == "" %}selected{% endif %}>Todos los correos</option>
     <option value="report" {% if kind == "report" %}selected{% endif %}>Solo contabilidad</option>
     <option value="other" {% if kind == "other" %}selected{% endif %}>Otros correos</option>
   </select>
-  <button type="submit">Buscar</button>
+  <select name="tipo" aria-label="Tipo de reporte">
+    <option value="">Todos los reportes</option>
+    {% for t in types %}<option value="{{ t }}" {% if report_type == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+  </select>
+  <select name="de" aria-label="Remitente">
+    <option value="">Cualquier remitente</option>
+    {% for s in senders %}<option value="{{ s }}" {% if sender == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+  </select>
+  <span class="filter-date">Desde <input type="date" name="desde" value="{{ date_from }}"></span>
+  <span class="filter-date">Hasta <input type="date" name="hasta" value="{{ date_to }}"></span>
+  <button type="submit">Filtrar</button>
+  <a class="meta" href="/">Limpiar</a>
 </form>
+<div class="quick-links">
+  <span class="meta">Rápido:</span>
+  {% for label, url in quick_ranges %}<a href="/{{ url }}">{{ label }}</a>{% endfor %}
+</div>
 
 <div class="card scroll">
   {% if rows %}
@@ -62,16 +77,16 @@
   </table>
   {% else %}
   <div class="empty">
-    {% if all_total %}Nada coincide con la búsqueda.{% else %}No hay correos todavía. Usá Sincronizar.{% endif %}
+    {% if all_total %}Nada coincide con estos filtros. <a href="/">Limpiar filtros</a>.{% else %}No hay correos todavía. Usá Sincronizar.{% endif %}
   </div>
   {% endif %}
 </div>
 
 {% if pages > 1 %}
 <div class="pager">
-  {% if page > 1 %}<a href="/?q={{ q|urlencode }}&kind={{ kind }}&page={{ page - 1 }}">← Anterior</a>{% endif %}
+  {% if page > 1 %}<a href="/{{ url_query(filters, page=page - 1) }}">← Anterior</a>{% endif %}
   <span>Página {{ page }} de {{ pages }}</span>
-  {% if page < pages %}<a href="/?q={{ q|urlencode }}&kind={{ kind }}&page={{ page + 1 }}">Siguiente →</a>{% endif %}
+  {% if page < pages %}<a href="/{{ url_query(filters, page=page + 1) }}">Siguiente →</a>{% endif %}
 </div>
 {% endif %}
 

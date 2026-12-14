@@ -1,0 +1,442 @@
+{% extends "base.html" %}
+{% block title %}Redactar reporte — CiberGuajiro{% endblock %}
+{% block content %}
+<h1>Redactar reporte</h1>
+<p class="meta">Se arma con los datos de tus últimos correos, se envía por SMTP y queda guardado en esta app.</p>
+
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+
+{% if schema %}
+<div class="card">
+  <div class="toolbar">
+    <label class="field" style="margin:0">Tipo de reporte
+      <select id="typeSel">
+        {% for t in types %}<option value="{{ t }}" {% if t == selected_type %}selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field" style="margin:0;min-width:280px">Enviar a
+      <input type="email" id="toInput" value="{{ to }}" required>
+    </label>
+  </div>
+
+  <div id="fields" class="compose-fields"></div>
+  <div id="tables"></div>
+
+  {% if schema.has_comment %}
+  <label class="field" style="margin-top:14px">Comentario
+    <textarea id="commentInput">{{ initial.comment }}</textarea>
+  </label>
+  {% endif %}
+
+  <div class="form-actions" style="margin-top:14px">
+    <button type="button" id="previewBtn" class="secondary">Previsualizar</button>
+    <button type="button" id="sendBtn">Enviar correo</button>
+    <span class="help" id="sendMsg" aria-live="polite"></span>
+  </div>
+  <p class="send-msg" id="sendResult" aria-live="polite"></p>
+</div>
+
+<div class="preview-out"><div id="previewBox"></div></div>
+
+<script>
+const SCHEMA = {{ schema|tojson }};
+const INITIAL = {{ initial|tojson }};
+let currentCode = INITIAL.code;
+const fieldsEl = document.getElementById('fields');
+const tablesEl = document.getElementById('tables');
+const previewBox = document.getElementById('previewBox');
+const previewBtn = document.getElementById('previewBtn');
+const sendBtn = document.getElementById('sendBtn');
+const sendMsg = document.getElementById('sendMsg');
+const sendResult = document.getElementById('sendResult');
+const toInput = document.getElementById('toInput');
+const commentInput = document.getElementById('commentInput');
+
+document.getElementById('typeSel').addEventListener('change', (event) => {
+  window.location.href = '/compose?type=' + encodeURIComponent(event.target.value);
+});
+
+function el(tag, attrs = {}, text = '') {
+  const node = document.createElement(tag);
+  Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+  if (text) node.textContent = text;
+  return node;
+}
+
+function initialField(i) {
+  return (INITIAL.fields && INITIAL.fields[i]) || SCHEMA.fields[i];
+}
+
+const MONTHS = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
+  Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+
+function todayIso() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function toIsoDate(value) {
+  const v = value == null ? '' : String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  let m = v.match(/^[A-Za-z]{3} (\d{2})-([A-Za-z]{3})-(\d{4})/);
+  if (m && MONTHS[m[2]]) return m[3] + '-' + MONTHS[m[2]] + '-' + m[1];
+  m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (m) return m[3] + '-' + m[2] + '-' + m[1];
+  return '';
+}
+
+function renderFields() {
+  fieldsEl.innerHTML = '';
+  SCHEMA.fields.forEach((field, i) => {
+    const wrap = el('label', { class: 'field' });
+    wrap.append(el('span', {}, field.label));
+    const initial = initialField(i);
+    const lower = field.label.toLowerCase();
+    let input;
+    if (lower === 'reporte') {
+      input = el('input', { type: 'text' });
+      input.value = initial.value || SCHEMA.report || '';
+    } else if (lower === 'fecha actual' || lower === 'fecha factura') {
+      input = el('input', { type: 'date' });
+      input.value = toIsoDate(initial.value) || todayIso();
+    } else if (field.options && field.options.length > 1) {
+      input = el('select');
+      field.options.forEach((option) => input.append(new Option(option, option)));
+      input.value = initial.value;
+    } else {
+      input = el('input', { type: 'text' });
+      input.value = initial.value || '';
+    }
+    if (lower === 'factura') {
+      input.readOnly = true;
+      input.title = 'Se genera automáticamente';
+    }
+    input.dataset.field = i;
+    input.dataset.role = 'value';
+    wrap.append(input);
+
+    if (field.note_options && field.note_options.length) {
+      const note = el('select');
+      note.dataset.field = i;
+      note.dataset.role = 'note';
+      field.note_options.forEach((option) => note.append(new Option(option, option)));
+      note.value = initial.note || field.note || field.note_options[0];
+      wrap.append(el('span', { class: 'help' }, field.label.toLowerCase() === 'origen' ? 'Sede' : 'Ubicación'));
+      wrap.append(note);
+    } else if (initial.note) {
+      const note = el('input', { type: 'hidden' });
+      note.dataset.field = i;
+      note.dataset.role = 'note';
+      note.value = initial.note;
+      wrap.append(note);
+    }
+    fieldsEl.append(wrap);
+  });
+}
+
+function tableTitle(table, index) {
+  const h = table.headers;
+  if (h.some((x) => x.startsWith('Inicio '))) return 'Resumen';
+  if (h.includes('Cliente')) return 'Cliente';
+  if (h.includes('Monto') && h.includes('Descripcion')) return 'Movimientos';
+  if (h.includes('Precio') && h.includes('Cant')) return 'Detalle';
+  if (h.length && h.every((x) => ['CUP', 'MLC', 'USD', 'EUR'].includes(x))) return 'Totales';
+  return 'Tabla ' + (index + 1);
+}
+
+function cellInput(tableIndex, col, value) {
+  let input;
+  if (col.type === 'date' || col.auto === 'date') {
+    input = el('input', { type: 'date' });
+    input.value = toIsoDate(value) || todayIso();
+  } else {
+    input = el('input', { type: 'text' });
+    input.value = value == null ? '' : value;
+    if (col.type === 'num') input.setAttribute('inputmode', 'decimal');
+  }
+  input.dataset.col = col.index;
+  if (col.name === 'Descripcion') input.classList.add('desc');
+  const locked = col.computed || (col.auto && col.auto !== 'date');
+  if (locked) {
+    input.disabled = true;
+    input.title = 'Se calcula automáticamente';
+  }
+  return input;
+}
+
+function currencySelect(table, value) {
+  const sel = el('select', { class: 'currency-cell', 'data-role': 'currency', 'aria-label': 'Moneda de la fila' });
+  table.currency_options.forEach((option) => sel.append(new Option(option, option)));
+  const fallback = table.currency || table.currency_options[0];
+  sel.value = table.currency_options.includes(value) ? value : fallback;
+  return sel;
+}
+
+function fmtNum(value) {
+  const n = Math.round(value * 10000) / 10000;
+  return Number.isInteger(n) ? n.toFixed(1) : String(n);
+}
+
+function recalcRow(table, tr) {
+  if (!table.currency_options || !table.currency_options.length) return;
+  const priceCol = table.columns.find((col) => col.name === 'Precio');
+  const cantCol = table.columns.find((col) => col.name === 'Cant');
+  if (!priceCol || !cantCol) return;
+  const priceEl = tr.querySelector(`[data-col="${priceCol.index}"]`);
+  const cantEl = tr.querySelector(`[data-col="${cantCol.index}"]`);
+  const sel = tr.querySelector('[data-role="currency"]');
+  const price = parseFloat((priceEl ? priceEl.value : '0').replace(',', '.')) || 0;
+  const cant = parseFloat((cantEl ? cantEl.value : '0').replace(',', '.')) || 0;
+  const line = price * cant;
+  const selected = sel ? sel.value : table.currency;
+  table.columns.forEach((col) => {
+    if (!col.is_currency) return;
+    const input = tr.querySelector(`[data-col="${col.index}"]`);
+    if (input) input.value = fmtNum(col.name === selected ? line : 0);
+  });
+}
+
+function newRowValues(tableIndex) {
+  const table = SCHEMA.tables[tableIndex];
+  const body = tablesEl.querySelector(`[data-table="${tableIndex}"] tbody`);
+  const nextNo = body ? body.children.length + 1 : 1;
+  return table.columns.map((col) => {
+    if (col.auto === 'no') return String(nextNo);
+    if (col.auto === 'code') return currentCode;
+    if (col.auto === 'date') return todayIso();
+    if (col.type === 'num') return col.name.startsWith('Inicio ') ? 'None' : '0.0';
+    return '';
+  });
+}
+
+function makeRow(tableIndex, values = [], rowCurrency = '') {
+  const table = SCHEMA.tables[tableIndex];
+  const hasCurrency = table.currency_options && table.currency_options.length > 0;
+  const tr = el('tr');
+  let currencyAdded = false;
+  table.columns.forEach((col) => {
+    const td = el('td');
+    if (col.hidden) td.hidden = true;
+    td.append(cellInput(tableIndex, col, values[col.index]));
+    tr.append(td);
+    if (hasCurrency && col.name === 'Cant') {
+      const tdc = el('td');
+      tdc.append(currencySelect(table, rowCurrency));
+      tr.append(tdc);
+      currencyAdded = true;
+    }
+  });
+  if (hasCurrency && !currencyAdded) {
+    const tdc = el('td');
+    tdc.append(currencySelect(table, rowCurrency));
+    tr.append(tdc);
+  }
+  if (table.multi) {
+    const td = el('td');
+    const del = el('button', { type: 'button', class: 'row-del' }, 'Quitar');
+    del.addEventListener('click', () => {
+      if (tr.parentElement.children.length > 1) tr.remove();
+    });
+    td.append(del);
+    tr.append(td);
+  }
+  return tr;
+}
+
+function renderTables() {
+  tablesEl.innerHTML = '';
+  SCHEMA.tables.forEach((table, ti) => {
+    const hasCurrency = table.currency_options && table.currency_options.length > 0;
+    const hasCant = table.columns.some((col) => col.name === 'Cant');
+    const section = el('div');
+    const head = el('div', { class: 'table-head' });
+    head.append(el('h3', {}, tableTitle(table, ti)));
+    const actions = el('div', { class: 'toolbar', style: 'margin:0' });
+    if (table.multi) {
+      const add = el('button', { type: 'button', class: 'secondary' }, 'Agregar fila');
+      add.addEventListener('click', () => {
+        body.append(makeRow(ti, newRowValues(ti), table.currency || table.currency_options[0]));
+      });
+      actions.append(add);
+    }
+    head.append(actions);
+    section.append(head);
+    if (hasCurrency) {
+      section.append(el('p', { class: 'table-help' },
+        'Elegí la moneda en cada fila para autocompletar Precio × Cant; también podés editar los importes de CUP/MLC/USD/EUR a mano.'));
+    }
+
+    const wrap = el('div', { class: 'scroll' });
+    wrap.dataset.table = ti;
+    const tableEl = el('table', { class: 'edit' });
+    const thead = el('thead');
+    const headRow = el('tr');
+    table.columns.forEach((col) => {
+      const th = el('th', {}, col.name || '');
+      if (col.hidden) th.hidden = true;
+      headRow.append(th);
+      if (hasCurrency && col.name === 'Cant') headRow.append(el('th', {}, 'Moneda'));
+    });
+    if (hasCurrency && !hasCant) headRow.append(el('th', {}, 'Moneda'));
+    if (table.multi) headRow.append(el('th', {}, ''));
+    thead.append(headRow);
+    tableEl.append(thead);
+
+    const body = el('tbody');
+    const rows = (INITIAL.tables[ti] && INITIAL.tables[ti].rows) || [];
+    const currencies = (INITIAL.tables[ti] && INITIAL.tables[ti].currencies) || [];
+    rows.forEach((row, ri) => body.append(makeRow(ti, row, currencies[ri] || table.currency)));
+    if (!rows.length) {
+      body.append(makeRow(ti, newRowValues(ti), table.currency || (hasCurrency ? table.currency_options[0] : '')));
+    }
+    if (hasCurrency) {
+      tableEl.addEventListener('input', (event) => {
+        const tr = event.target.closest('tr');
+        if (!tr) return;
+        const col = table.columns.find((c) => String(c.index) === event.target.dataset.col);
+        if (col && (col.name === 'Precio' || col.name === 'Cant')) recalcRow(table, tr);
+      });
+      tableEl.addEventListener('change', (event) => {
+        if (event.target.matches('[data-role="currency"]')) {
+          recalcRow(table, event.target.closest('tr'));
+        }
+      });
+    }
+    tableEl.append(body);
+    wrap.append(tableEl);
+    section.append(wrap);
+    tablesEl.append(section);
+  });
+}
+
+function collect() {
+  const fields = SCHEMA.fields.map((field, i) => {
+    const input = fieldsEl.querySelector(`[data-field="${i}"][data-role="value"]`);
+    const note = fieldsEl.querySelector(`[data-field="${i}"][data-role="note"]`);
+    return {
+      label: field.label,
+      value: input ? input.value : field.value,
+      note: note ? note.value : field.note,
+    };
+  });
+  const tables = SCHEMA.tables.map((table, ti) => {
+    const wrap = tablesEl.querySelector(`[data-table="${ti}"]`);
+    const trs = [...wrap.querySelectorAll('tbody tr')];
+    const rows = trs.map((tr) =>
+      table.columns.map((col) => {
+        const input = tr.querySelector(`[data-col="${col.index}"]`);
+        return input ? input.value : '';
+      })
+    );
+    const currencies = trs.map((tr) => {
+      const select = tr.querySelector('[data-role="currency"]');
+      return select ? select.value : table.currency;
+    });
+    return {
+      headers: table.headers,
+      kind: table.kind,
+      rows,
+      currency: table.currency,
+      currencies,
+    };
+  });
+  return {
+    type: SCHEMA.title,
+    code: currentCode,
+    to: toInput.value.trim(),
+    fields,
+    tables,
+    comment: commentInput ? commentInput.value : '',
+  };
+}
+
+function setFactura(code) {
+  currentCode = code;
+  const index = SCHEMA.fields.findIndex((f) => f.label.toLowerCase() === 'factura');
+  if (index < 0) return;
+  const input = fieldsEl.querySelector(`[data-field="${index}"][data-role="value"]`);
+  if (input) input.value = code;
+}
+
+async function api(url, payload) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    let data = {};
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = {};
+    }
+    return { ok: response.ok, status: response.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function errorText(result) {
+  return result.data.error || ('No se pudo completar (HTTP ' + result.status + ').');
+}
+
+previewBtn.addEventListener('click', async () => {
+  previewBtn.disabled = true;
+  sendMsg.textContent = 'Generando vista previa…';
+  sendMsg.className = 'help';
+  sendResult.textContent = '';
+  try {
+    const result = await api('/compose/preview', collect());
+    if (!result.ok || !result.data.ok) throw new Error(errorText(result));
+    previewBox.innerHTML = result.data.html;
+    if (result.data.code) setFactura(result.data.code);
+    sendMsg.textContent = 'Vista previa lista. Revisá los totales antes de enviar.';
+    sendMsg.className = 'help ok-text';
+  } catch (error) {
+    sendMsg.textContent = error.name === 'AbortError'
+      ? 'La vista previa tardó demasiado. Reintentá.'
+      : error.message;
+    sendMsg.className = 'help error-text';
+  } finally {
+    previewBtn.disabled = false;
+  }
+});
+
+sendBtn.addEventListener('click', async () => {
+  const to = toInput.value.trim();
+  if (!to || !confirm(`¿Enviar el reporte a ${to}?`)) return;
+  sendBtn.disabled = true;
+  sendMsg.textContent = 'Enviando…';
+  sendMsg.className = 'help';
+  sendResult.textContent = '';
+  try {
+    const result = await api('/compose/send', collect());
+    if (!result.ok || !result.data.ok) throw new Error(errorText(result));
+    if (result.data.code) setFactura(result.data.code);
+    sendResult.innerHTML = '';
+    sendResult.append(document.createTextNode(result.data.message + ' '));
+    const link = el('a', { href: '/mail/' + result.data.id }, 'Ver correo enviado');
+    sendResult.append(link);
+    sendResult.append(document.createTextNode(' · '));
+    const again = el('a', { href: '/compose?type=' + encodeURIComponent(SCHEMA.title) }, 'Redactar otro');
+    sendResult.append(again);
+    sendMsg.textContent = '';
+  } catch (error) {
+    sendMsg.textContent = error.name === 'AbortError'
+      ? 'El envío tardó demasiado; revisá Enviados antes de reintentar.'
+      : error.message;
+    sendMsg.className = 'help error-text';
+  } finally {
+    sendBtn.disabled = false;
+  }
+});
+
+renderFields();
+renderTables();
+</script>
+{% endif %}
+{% endblock %}

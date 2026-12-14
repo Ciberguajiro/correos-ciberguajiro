@@ -21,59 +21,13 @@
 
   <div class="links">
     {% if m['eml_path'] %}<a href="/mail/{{ m['id'] }}/eml">Descargar .eml original</a>{% endif %}
+    {% if report %}<a href="/compose?type={{ report['title']|urlencode }}&from={{ m['id'] }}">Crear / reenviar desde este correo</a>{% endif %}
     {% if report %}<span class="badge" style="margin:0">REPORTE CONTABLE</span>{% endif %}
   </div>
 </div>
 
 {% if report %}
-<div class="card">
-  <div class="invoice-head">
-    <div>
-      <div class="invoice-no">{{ report['report'] or report['title'] }}</div>
-      <div class="meta">{{ report['title'] }}</div>
-    </div>
-  </div>
-
-  <dl class="grid">
-    {% for f in report['fields'] if f['label']|lower != 'reporte' %}
-    <div>
-      <dt>{{ f['label'] }}</dt>
-      <dd>
-        {% if f['value'] %}{{ f['value'] }}{% endif %}
-        {% if f['note'] %}<span class="meta">({{ f['note'] }})</span>{% endif %}
-        {% if not f['value'] and not f['note'] %}—{% endif %}
-      </dd>
-    </div>
-    {% endfor %}
-  </dl>
-
-  {% if report['comment'] %}
-  <div class="comment"><b>{{ report['comment_title'] or 'Comentario' }}:</b> {{ report['comment'] }}</div>
-  {% endif %}
-
-  {% for t in report['tables'] %}
-  <div class="scroll" style="margin-top:16px">
-    <table class="items">
-      <thead>
-        <tr>{% for h in t['headers'] %}<th>{{ h }}</th>{% endfor %}</tr>
-      </thead>
-      <tbody>
-      {% for row in t['rows'] %}
-        <tr class="{% if row and row[0][:5]|lower == 'total' %}total{% endif %}">
-          {% for cell in row %}
-          <td{% if t['kind'] == 'items' and loop.index0 == 2 %} class="desc"{% endif %}>{{ cell }}</td>
-          {% endfor %}
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endfor %}
-
-  {% if report['footer'] %}
-  <div class="footer">{% for line in report['footer'] %}<div>{{ line }}</div>{% endfor %}</div>
-  {% endif %}
-</div>
+{% include "_report.html" %}
 {% else %}
 <div class="card">
   <div class="body">{{ m['body_text'] }}</div>

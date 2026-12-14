@@ -115,6 +115,7 @@ def _parse_message(raw: bytes, folder: str, uid: int) -> dict:
         "body_text": text,
         "kind": "report" if report else "other",
         "report_json": json.dumps(report, ensure_ascii=False) if report else None,
+        "report_type": report["title"] if report else None,
         "attachment_names": json.dumps(attachments, ensure_ascii=False),
         "raw": raw,
     }

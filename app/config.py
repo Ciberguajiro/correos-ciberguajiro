@@ -26,6 +26,8 @@ class Settings:
     password: str
     imap_host: str
     imap_port: int
+    smtp_host: str
+    smtp_port: int
     mailbox: str
     months: int
     data_dir: Path
@@ -51,6 +53,8 @@ def settings() -> Settings:
         password=_setting("PASSWORD"),
         imap_host=_setting("IMAP_HOST", "imap.gmail.com"),
         imap_port=int(_setting("IMAP_PORT", "993")),
+        smtp_host=_setting("SMTP_HOST", "smtp.gmail.com"),
+        smtp_port=int(_setting("SMTP_PORT", "465")),
         mailbox=_setting("MAILBOX", "[Gmail]/Todos"),
         months=int(_setting("MONTHS", "6")),
         data_dir=paths.data_dir(),
@@ -65,6 +69,8 @@ def save_settings(email: str, password: str, mailbox: str, months: int) -> None:
         "PASSWORD": password,
         "IMAP_HOST": _setting("IMAP_HOST", "imap.gmail.com"),
         "IMAP_PORT": _setting("IMAP_PORT", "993"),
+        "SMTP_HOST": _setting("SMTP_HOST", "smtp.gmail.com"),
+        "SMTP_PORT": _setting("SMTP_PORT", "465"),
         "MAILBOX": mailbox,
         "MONTHS": str(months),
     }

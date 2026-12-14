@@ -69,6 +69,53 @@ def _run_browser(url: str, server_thread: threading.Thread) -> None:
         pass
 
 
+def _resource(relative: str):
+    from pathlib import Path
+
+    base = getattr(sys, "_MEIPASS", None)
+    root = Path(base) if base else Path(__file__).resolve().parent
+    return root / relative
+
+
+def _tray_image():
+    from PIL import Image
+
+    try:
+        return Image.open(_resource("packaging/ciberguajiro-correos.png")).convert("RGBA")
+    except Exception:
+        log.exception("No se pudo cargar el icono; usando uno simple")
+        return Image.new("RGBA", (64, 64), (15, 118, 110, 255))
+
+
+def _create_tray(window, quitting: dict):
+    import pystray
+
+    def on_open(icon, item):
+        try:
+            window.show()
+            window.restore()
+        except Exception:
+            log.exception("No se pudo mostrar la ventana")
+
+    def on_quit(icon, item):
+        quitting["value"] = True
+        try:
+            icon.stop()
+        except Exception:
+            log.exception("No se pudo detener la bandeja")
+        try:
+            window.destroy()
+        except Exception:
+            log.exception("No se pudo cerrar la ventana")
+
+    menu = pystray.Menu(
+        pystray.MenuItem("Abrir", on_open, default=True),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Salir", on_quit),
+    )
+    return pystray.Icon("ciberguajiro-correos", _tray_image(), "CiberGuajiro Correos", menu)
+
+
 def main() -> None:
     global log
     setup_logging()
@@ -114,13 +161,38 @@ def main() -> None:
             log.warning("Modo navegador: %s", url)
             _run_browser(url, server_thread)
         else:
-            start_webview.create_window(
+            window = start_webview.create_window(
                 f"CiberGuajiro Correos {__version__}",
                 url,
                 width=1200,
                 height=850,
                 min_size=(900, 600),
             )
+            quitting = {"value": False}
+            tray = None
+
+            def on_closing():
+                if quitting["value"]:
+                    return None
+                # Ocultar dentro del handler de cierre puede bloquear GTK/WinForms.
+                threading.Timer(0.05, window.hide).start()
+                return False
+
+            if "--no-tray" not in sys.argv:
+                try:
+                    tray = _create_tray(window, quitting)
+                    tray.run_detached()
+                    window.events.closing += on_closing
+                    log.info("Bandeja del sistema iniciada")
+                except Exception:
+                    log.exception("No se pudo iniciar la bandeja del sistema")
+                    if tray is not None:
+                        try:
+                            tray.stop()
+                        except Exception:
+                            pass
+                    tray = None
+
             try:
                 start_webview.start(
                     gui="gtk" if sys.platform.startswith("linux") else None,
@@ -128,7 +200,19 @@ def main() -> None:
                 )
             except Exception:
                 log.exception("La ventana nativa falló; usando navegador")
+                if tray is not None:
+                    try:
+                        tray.stop()
+                    except Exception:
+                        pass
+                    tray = None
                 _run_browser(url, server_thread)
+            finally:
+                if tray is not None:
+                    try:
+                        tray.stop()
+                    except Exception:
+                        log.exception("No se pudo detener la bandeja")
     finally:
         try:
             sync_runner.cancel()
