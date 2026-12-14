@@ -89,6 +89,9 @@ def main() -> None:
             app,
             host="127.0.0.1",
             port=port,
+            # Sin consola (--windowed en Windows) sys.stdout es None y el
+            # formatter de uvicorn revienta; usamos nuestro logging a archivo.
+            log_config=None,
             log_level="info" if debug else "warning",
         )
     )
