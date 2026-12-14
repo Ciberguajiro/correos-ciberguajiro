@@ -1,0 +1,126 @@
+# CiberGuajiro Correos
+
+App de escritorio (Linux/Windows) para descargar y consultar los correos que
+envía la app contable (Ventamonedas, Gastoscup/Gastosusd, Compra). Guarda una
+copia del `.eml` y muestra una versión sanitizada: los reportes HTML con rutas de
+Windows, CSS y scripts se convierten en campos y tablas limpias.
+
+Sitio: https://ciberguajiro.dev
+
+## Descarga
+
+Los binarios portables se publican en
+https://github.com/Ciberguajiro/correos-ciberguajiro/releases (o en los artifacts
+del workflow **build**).
+
+- **Linux**: `ciberguajiro-correos-linux-x86_64.tar.gz`. Descomprimir y ejecutar
+  `ciberguajiro-correos`. Para el menú de aplicaciones: `./install-linux.sh`.
+  Requiere WebKitGTK del sistema (`webkit2gtk-4.1`; en Ubuntu además
+  `python3-gi`).
+- **Windows**: `ciberguajiro-correos-windows-x86_64.zip`. Descomprimir y ejecutar
+  `ciberguajiro-correos.exe`. Requiere WebView2 (viene con Windows 11).
+
+La primera vez la app pide email y contraseña de aplicación de Gmail; después se
+usa el botón **Sincronizar** de la lista.
+
+## Desarrollo
+
+Requiere Python 3.11+ y una contraseña de aplicación de Gmail
+(Cuenta de Google → Seguridad → Contraseñas de aplicaciones).
+
+```bash
+# Linux: el venv debe ver el PyGObject del sistema para la ventana GTK
+uv venv --system-site-packages .venv
+uv pip install --python .venv/bin/python -r requirements-desktop.txt
+
+# Windows
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-desktop.txt
+```
+
+Opcional: `.env` en la raíz con `EMAIL` y `PASSWORD` (ver `.env.example`). La
+página **Configuración** guarda esos datos en la carpeta de usuario.
+
+```bash
+.venv/bin/python desktop.py            # app de escritorio
+.venv/bin/python desktop.py --debug    # con devtools y logs
+
+.venv/bin/uvicorn app.main:app         # modo navegador en http://127.0.0.1:8000
+.venv/bin/python sync.py               # sync por CLI
+.venv/bin/python sync.py --invoices-only
+.venv/bin/python sync.py --months 12
+```
+
+El sync es incremental: guarda el último UID por carpeta y no vuelve a descargar
+lo que ya está en la base. `--months` solo se aplica cuando la carpeta todavía no
+tiene estado.
+
+## Datos
+
+- Linux: `~/.local/share/ciberguajiro-correos/`
+- Windows: `%LOCALAPPDATA%\ciberguajiro-correos\`
+
+Ahí viven `correos.db` (SQLite), `eml/` y `.env` (credenciales, permisos `600`).
+La primera ejecución migra automáticamente un `data/` viejo del proyecto.
+`DATA_DIR` permite elegir otra carpeta.
+
+## Qué hace
+
+- Conecta a IMAP en modo lectura; no marca correos como leídos.
+- Deduplica por `Message-ID` aunque el correo esté en varias carpetas.
+- Detecta los reportes de la app (`#dir p.reporte` o pie LEDEA) y extrae campos
+  del encabezado, todas las tablas (cliente, monedas, ítems, gastos), comentario
+  y pie.
+- Descarta `<script>`, `<style>`, imágenes y rutas locales. El HTML original
+  nunca se sirve.
+- Correos normales: se muestran como texto plano.
+- Buscar asunto/remitente/contenido, filtrar "Solo contabilidad" y descargar el
+  `.eml` original.
+
+## Variables de entorno
+
+| Variable    | Default                              |
+|-------------|--------------------------------------|
+| `EMAIL`     | —                                    |
+| `PASSWORD`  | —                                    |
+| `IMAP_HOST` | `imap.gmail.com`                     |
+| `IMAP_PORT` | `993`                                |
+| `MAILBOX`   | `[Gmail]/Todos`                      |
+| `MONTHS`    | `6`                                  |
+| `HOST`      | `127.0.0.1`                          |
+| `PORT`      | `8000`                               |
+| `DATA_DIR`  | carpeta de datos del usuario         |
+
+## Estructura
+
+```
+app/
+  paths.py       # carpeta de datos por sistema y migración
+  config.py      # lectura/escritura de credenciales
+  db.py          # SQLite y búsquedas
+  sanitizer.py   # HTML crudo -> reporte estructurado + texto
+  mail.py        # IMAP, dedupe y sync incremental
+  sync_runner.py # sync en segundo plano para la UI
+  main.py        # FastAPI
+  templates/     # lista, detalle, configuración, acerca de
+desktop.py       # ventana pywebview + uvicorn
+sync.py          # CLI de descarga
+build-linux.sh   # PyInstaller Linux
+build-windows.bat
+packaging/       # instalador de menú Linux
+.github/workflows/build.yml
+tests/
+```
+
+## Pruebas
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+## Notas
+
+- Para reindexar desde cero: borrar `correos.db` y `eml/` de la carpeta de datos.
+- Si Gmail cambia el `UIDVALIDITY`, el sync de esa carpeta se reinicia solo.
+- La app escucha en localhost y no tiene autenticación: los correos contienen
+  datos financieros, no la expongas en red.

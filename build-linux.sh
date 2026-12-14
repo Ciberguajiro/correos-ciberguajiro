@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+PY=.venv/bin/python
+"$PY" -m PyInstaller --noconfirm --clean --windowed \
+  --name ciberguajiro-correos \
+  --add-data "app/templates:app/templates" \
+  --collect-submodules webview --hidden-import gi \
+  desktop.py
+
+APP=dist/ciberguajiro-correos
+cp packaging/install-linux.sh "$APP/install-linux.sh"
+chmod +x "$APP/install-linux.sh" "$APP/ciberguajiro-correos"
+tar -C dist -czf dist/ciberguajiro-correos-linux-x86_64.tar.gz ciberguajiro-correos
+echo "Listo: dist/ciberguajiro-correos-linux-x86_64.tar.gz"

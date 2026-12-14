@@ -1,0 +1,56 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            venv: .venv/bin
+            archive: ciberguajiro-correos-linux-x86_64.tar.gz
+          - os: windows-latest
+            venv: .venv/Scripts
+            archive: ciberguajiro-correos-windows-x86_64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-venv
+
+      - name: venv Linux con gi del sistema
+        if: runner.os == 'Linux'
+        run: /usr/bin/python3 -m venv --system-site-packages .venv
+
+      - name: venv Windows
+        if: runner.os == 'Windows'
+        run: python -m venv .venv
+
+      - name: Dependencias
+        shell: bash
+        run: |
+          ${{ matrix.venv }}/python -m pip install --upgrade pip
+          ${{ matrix.venv }}/python -m pip install -r requirements.txt -r requirements-desktop.txt pyinstaller
+
+      - name: Build Linux
+        if: runner.os == 'Linux'
+        run: bash build-linux.sh
+
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: build-windows.bat
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/${{ matrix.archive }}

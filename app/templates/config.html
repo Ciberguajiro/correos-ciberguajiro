@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Configuración — CiberGuajiro{% endblock %}
+{% block content %}
+<h1>Configuración</h1>
+
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if saved %}<div class="alert ok">Configuración guardada.</div>{% endif %}
+{% if not cfg.configured %}<div class="alert ok">Primera vez: ingresá tu email y una contraseña de aplicación de Gmail.</div>{% endif %}
+
+<form method="post" action="/config" class="card">
+  <label class="field">Email
+    <input type="email" name="email" value="{{ form_email if form_email is defined else cfg.email }}" required>
+  </label>
+
+  <label class="field">Contraseña de aplicación
+    <input type="password" name="password" autocomplete="new-password"
+           placeholder="{{ '•••••••• (dejar vacío para conservar)' if cfg.password else '16 caracteres de Google' }}">
+    <span class="help">No es tu contraseña normal de Gmail. Se guarda en {{ cfg.data_dir }} con permisos solo para tu usuario.</span>
+  </label>
+
+  <label class="field">Carpeta IMAP
+    <input name="mailbox" value="{{ form_mailbox if form_mailbox is defined else cfg.mailbox }}">
+  </label>
+
+  <label class="field">Meses a descargar en el primer sync
+    <input type="number" name="months" min="1" max="120" value="{{ form_months if form_months is defined else cfg.months }}">
+  </label>
+
+  <div class="form-actions">
+    <button type="submit">Guardar</button>
+    <span class="help">Después volvé a la lista y usá Sincronizar.</span>
+  </div>
+</form>
+{% endblock %}

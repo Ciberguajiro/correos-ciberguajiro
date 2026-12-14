@@ -1,0 +1,3 @@
+-r requirements.txt
+python-multipart>=0.0.9
+pywebview>=6

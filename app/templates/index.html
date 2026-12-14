@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Correos — {{ total }}{% endblock %}
+{% block sub %}
+  <span class="stats">{{ all_total }} correos · {{ reports }} reportes</span>
+{% endblock %}
+{% block content %}
+<h1>Correos</h1>
+<p class="meta">Vista local de los correos descargados. {{ total }} resultados.</p>
+
+<div class="syncbar">
+  <button type="button" id="syncBtn">Sincronizar</button>
+  <span class="meta" id="syncMsg">{% if sync.running %}Sincronizando {{ sync.done }}/{{ sync.total }} — {{ sync.new }} nuevos{% elif sync.finished and not sync.error %}Último sync: {{ sync.new }} nuevos, {{ sync.reports }} reportes{% endif %}</span>
+  <progress id="syncBar" max="100" value="{{ (sync.done * 100 // sync.total) if sync.total else 0 }}" {% if not sync.running %}hidden{% endif %}></progress>
+</div>
+
+<form class="search" method="get" action="/">
+  <input type="search" name="q" value="{{ q }}" placeholder="Buscar asunto, remitente o contenido…">
+  <select name="kind">
+    <option value="" {% if kind == "" %}selected{% endif %}>Todos</option>
+    <option value="report" {% if kind == "report" %}selected{% endif %}>Solo contabilidad</option>
+    <option value="other" {% if kind == "other" %}selected{% endif %}>Otros correos</option>
+  </select>
+  <button type="submit">Buscar</button>
+</form>
+
+<div class="card scroll">
+  {% if rows %}
+  <table>
+    <thead>
+      <tr><th>Fecha</th><th>Remitente</th><th>Asunto</th></tr>
+    </thead>
+    <tbody>
+    {% for m in rows %}
+      <tr>
+        <td class="hide-sm" style="white-space:nowrap;color:var(--muted);font-size:13px">{{ m['date_utc'][:16]|replace('T',' ') }}</td>
+        <td class="hide-sm" style="font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis">{{ m['from_addr'] }}</td>
+        <td>
+          <a class="subj" href="/mail/{{ m['id'] }}">{{ m['subject'] or '(sin asunto)' }}</a>
+          {% if m['kind'] == 'report' %}<span class="badge">APP</span>{% endif %}
+          <div class="snippet">{{ m['snippet'] }}</div>
+          {% if m['attachment_names'] and m['attachment_names'] != '[]' %}
+          <div class="att">Adjuntos: {{ m['attachment_names']|replace('[','')|replace(']','')|replace('"','')|replace('\r\n',' ') }}</div>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">
+    {% if all_total %}Nada coincide con la búsqueda.{% else %}No hay correos todavía. Corré <code>python sync.py</code>.{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if pages > 1 %}
+<div class="pager">
+  {% if page > 1 %}<a href="/?q={{ q|urlencode }}&kind={{ kind }}&page={{ page - 1 }}">← Anterior</a>{% endif %}
+  <span>Página {{ page }} de {{ pages }}</span>
+  {% if page < pages %}<a href="/?q={{ q|urlencode }}&kind={{ kind }}&page={{ page + 1 }}">Siguiente →</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
