@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CiberGuajiro Correos
+Comment=Visor local de reportes contables
+Exec=ciberguajiro-correos
+Icon=ciberguajiro-correos
+Terminal=false
+Categories=Office;Finance;
+StartupWMClass=ciberguajiro-correos
+X-AppImage-Version=__VERSION__
