@@ -21,7 +21,8 @@ del workflow **build**).
   `ciberguajiro-correos.exe`. Requiere WebView2 (viene con Windows 11).
 
 La primera vez la app pide email y contraseña de aplicación de Gmail; después se
-usa el botón **Sincronizar** de la lista.
+usa el botón **Sincronizar** de la lista. La descarga corre en un proceso aparte:
+podés seguir buscando y navegando, ver el progreso y cancelarla.
 
 ## Desarrollo
 
@@ -60,9 +61,10 @@ tiene estado.
 - Linux: `~/.local/share/ciberguajiro-correos/`
 - Windows: `%LOCALAPPDATA%\ciberguajiro-correos\`
 
-Ahí viven `correos.db` (SQLite), `eml/` y `.env` (credenciales, permisos `600`).
-La primera ejecución migra automáticamente un `data/` viejo del proyecto.
-`DATA_DIR` permite elegir otra carpeta.
+Ahí viven `correos.db` (SQLite con FTS5), `eml/`, `.env` (credenciales,
+permisos `600`), `app.log` y `sync.log`. La primera ejecución migra
+automáticamente un `data/` viejo del proyecto. `DATA_DIR` permite elegir otra
+carpeta.
 
 ## Qué hace
 
@@ -74,8 +76,10 @@ La primera ejecución migra automáticamente un `data/` viejo del proyecto.
 - Descarta `<script>`, `<style>`, imágenes y rutas locales. El HTML original
   nunca se sirve.
 - Correos normales: se muestran como texto plano.
-- Buscar asunto/remitente/contenido, filtrar "Solo contabilidad" y descargar el
-  `.eml` original.
+- Buscar asunto/remitente/contenido con FTS5 (con fallback a `LIKE`), filtrar
+  "Solo contabilidad" y descargar el `.eml` original.
+- `/health` informa estado de la base, versión y si hay un sync corriendo.
+- Si la ventana GTK/WebKit no puede abrir, la app cae a abrir el navegador local.
 
 ## Variables de entorno
 
@@ -100,9 +104,11 @@ app/
   db.py          # SQLite y búsquedas
   sanitizer.py   # HTML crudo -> reporte estructurado + texto
   mail.py        # IMAP, dedupe y sync incremental
-  sync_runner.py # sync en segundo plano para la UI
+  sync_runner.py # controlador del worker de sync (estado en SQLite)
+  sync_worker.py # proceso aparte que descarga y sanitiza
+  logging_setup.py
   main.py        # FastAPI
-  templates/     # lista, detalle, configuración, acerca de
+  templates/     # lista, detalle, configuración, acerca de, error
 desktop.py       # ventana pywebview + uvicorn
 sync.py          # CLI de descarga
 build-linux.sh   # PyInstaller Linux
@@ -124,3 +130,7 @@ tests/
 - Si Gmail cambia el `UIDVALIDITY`, el sync de esa carpeta se reinicia solo.
 - La app escucha en localhost y no tiene autenticación: los correos contienen
   datos financieros, no la expongas en red.
+- Una sola instancia por carpeta de datos (lock de archivo); al cerrar se cancela
+  el sync en curso.
+- Errores y fallback: los 404/500 muestran una página propia, las rutas de API
+  devuelven JSON y los detalles quedan en `app.log`/`sync.log` (rotativos).

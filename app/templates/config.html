@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Configuración</h1>
 
-{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 {% if saved %}<div class="alert ok">Configuración guardada.</div>{% endif %}
 {% if not cfg.configured %}<div class="alert ok">Primera vez: ingresá tu email y una contraseña de aplicación de Gmail.</div>{% endif %}
 
@@ -28,7 +28,37 @@
 
   <div class="form-actions">
     <button type="submit">Guardar</button>
-    <span class="help">Después volvé a la lista y usá Sincronizar.</span>
+    <button type="button" class="secondary" id="testBtn">Probar conexión</button>
+    <span class="help" id="testMsg" aria-live="polite"></span>
   </div>
 </form>
+
+<p class="meta">Versión {{ version }}. Registro: {{ cfg.data_dir }}/app.log</p>
+
+<script>
+const testBtn = document.getElementById('testBtn');
+const testMsg = document.getElementById('testMsg');
+testBtn.addEventListener('click', async () => {
+  const form = testBtn.closest('form');
+  const data = new FormData(form);
+  data.delete('months');
+  testBtn.disabled = true;
+  testMsg.textContent = 'Probando…';
+  testMsg.className = 'help';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch('/config/test', { method: 'POST', body: data, signal: ctl.signal });
+    const res = await r.json();
+    testMsg.textContent = res.message || (res.ok ? 'Conexión correcta.' : 'No se pudo conectar.');
+    testMsg.className = 'help ' + (res.ok ? 'ok-text' : 'error-text');
+  } catch (e) {
+    testMsg.textContent = 'La prueba tardó demasiado o el servidor no responde.';
+    testMsg.className = 'help error-text';
+  } finally {
+    clearTimeout(timer);
+    testBtn.disabled = false;
+  }
+});
+</script>
 {% endblock %}

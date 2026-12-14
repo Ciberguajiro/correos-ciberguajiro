@@ -2,6 +2,7 @@ import email
 import hashlib
 import imaplib
 import json
+import time
 from datetime import datetime, timedelta
 from email.header import decode_header
 from email.utils import parsedate_to_datetime
@@ -44,8 +45,13 @@ def _since(dt: datetime) -> str:
 def connect(cfg: Settings) -> imaplib.IMAP4_SSL:
     if not cfg.email or not cfg.password:
         raise SystemExit("Faltan EMAIL y PASSWORD en .env")
-    box = imaplib.IMAP4_SSL(cfg.imap_host, cfg.imap_port)
-    box.login(cfg.email, cfg.password)
+    box = imaplib.IMAP4_SSL(cfg.imap_host, cfg.imap_port, timeout=30)
+    try:
+        box.login(cfg.email, cfg.password)
+    except imaplib.IMAP4.error as exc:
+        raise RuntimeError(
+            "IMAP rechazó las credenciales. Revisá el email y la contraseña de aplicación."
+        ) from exc
     return box
 
 
@@ -114,12 +120,22 @@ def _parse_message(raw: bytes, folder: str, uid: int) -> dict:
     }
 
 
-def sync(cfg: Settings, months: int | None = None, invoices_only=False, limit=0, progress=None):
+def sync(
+    cfg: Settings,
+    months: int | None = None,
+    invoices_only=False,
+    limit=0,
+    progress=None,
+    should_cancel=None,
+):
     months = months or cfg.months
     cfg.eml_dir.mkdir(parents=True, exist_ok=True)
     con = db.connect(cfg.db_path)
     box = connect(cfg)
-    box.select(_folder(cfg.mailbox), readonly=True)
+    typ, data = box.select(_folder(cfg.mailbox), readonly=True)
+    if typ != "OK":
+        box.logout()
+        raise RuntimeError(f"No se pudo abrir la carpeta IMAP {cfg.mailbox}.")
     uidvalidity = box.response("UIDVALIDITY")[1][0].decode()
 
     mode = "invoices" if invoices_only else "all"
@@ -150,9 +166,14 @@ def sync(cfg: Settings, months: int | None = None, invoices_only=False, limit=0,
 
     new = invoices = 0
     for pos, uid in enumerate(uids, 1):
+        if should_cancel and should_cancel():
+            break
         if progress:
             progress(pos, len(uids), new)
         typ, data = box.uid("FETCH", str(uid), "(RFC822)")
+        if typ != "OK" or not data or not isinstance(data[0], tuple):
+            time.sleep(1)
+            typ, data = box.uid("FETCH", str(uid), "(RFC822)")
         if typ != "OK" or not data or not isinstance(data[0], tuple):
             continue
         record = _parse_message(data[0][1], cfg.mailbox, uid)

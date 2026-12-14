@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }} — CiberGuajiro{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Error {{ code }}</h1>
+  <p>{{ detail }}</p>
+  <p><a href="/">Volver a la lista</a> · <a href="/config">Configuración</a></p>
+</div>
+{% endblock %}

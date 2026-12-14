@@ -6,7 +6,7 @@ PY=.venv/bin/python
 "$PY" -m PyInstaller --noconfirm --clean --windowed \
   --name ciberguajiro-correos \
   --add-data "app/templates:app/templates" \
-  --collect-submodules webview --hidden-import gi \
+  --collect-submodules webview --hidden-import gi --hidden-import app.sync_worker \
   --exclude-module numpy --exclude-module Cython --exclude-module gevent \
   --exclude-module yaml --exclude-module lxml \
   desktop.py

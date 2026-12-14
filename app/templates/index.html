@@ -7,10 +7,24 @@
 <h1>Correos</h1>
 <p class="meta">Vista local de los correos descargados. {{ total }} resultados.</p>
 
+{% if saved %}<div class="alert ok">Configuración guardada.</div>{% endif %}
+
 <div class="syncbar">
   <button type="button" id="syncBtn">Sincronizar</button>
-  <span class="meta" id="syncMsg">{% if sync.running %}Sincronizando {{ sync.done }}/{{ sync.total }} — {{ sync.new }} nuevos{% elif sync.finished and not sync.error %}Último sync: {{ sync.new }} nuevos, {{ sync.reports }} reportes{% endif %}</span>
+  <button type="button" id="cancelBtn" class="secondary" hidden>Cancelar</button>
   <progress id="syncBar" max="100" value="{{ (sync.done * 100 // sync.total) if sync.total else 0 }}" {% if not sync.running %}hidden{% endif %}></progress>
+  <span class="meta" id="syncMsg" aria-live="polite">
+    {%- if sync.running -%}
+      Sincronizando {{ sync.done }}/{{ sync.total }} — {{ sync.new }} nuevos
+    {%- elif sync.error -%}
+      Error del último sync: {{ sync.error }}
+    {%- elif sync.cancelled -%}
+      Sync cancelado. Se puede reanudar.
+    {%- elif sync.finished -%}
+      Último sync: {{ sync.new }} nuevos, {{ sync.reports }} reportes
+    {%- endif -%}
+  </span>
+  <a href="/" id="reloadLink" hidden>Actualizar lista</a>
 </div>
 
 <form class="search" method="get" action="/">
@@ -48,7 +62,7 @@
   </table>
   {% else %}
   <div class="empty">
-    {% if all_total %}Nada coincide con la búsqueda.{% else %}No hay correos todavía. Corré <code>python sync.py</code>.{% endif %}
+    {% if all_total %}Nada coincide con la búsqueda.{% else %}No hay correos todavía. Usá Sincronizar.{% endif %}
   </div>
   {% endif %}
 </div>
@@ -60,4 +74,102 @@
   {% if page < pages %}<a href="/?q={{ q|urlencode }}&kind={{ kind }}&page={{ page + 1 }}">Siguiente →</a>{% endif %}
 </div>
 {% endif %}
+
+<script>
+const syncBtn = document.getElementById('syncBtn');
+const cancelBtn = document.getElementById('cancelBtn');
+const syncBar = document.getElementById('syncBar');
+const syncMsg = document.getElementById('syncMsg');
+const reloadLink = document.getElementById('reloadLink');
+let active = {{ 'true' if sync.running else 'false' }};
+let pollTimer;
+
+function render(s) {
+  if (s.all_total !== undefined) {
+    document.querySelector('.stats').textContent = `${s.all_total} correos · ${s.all_reports} reportes`;
+  }
+  if (s.running) {
+    active = true;
+    syncBtn.disabled = true;
+    cancelBtn.hidden = false;
+    syncBar.hidden = false;
+    syncBar.value = s.total ? Math.min(100, Math.round(s.done * 100 / s.total)) : 0;
+    syncMsg.textContent = `Sincronizando ${s.done}/${s.total} — ${s.new} nuevos`;
+    return true;
+  }
+  syncBtn.disabled = false;
+  cancelBtn.hidden = true;
+  if (s.error) {
+    syncBar.hidden = true;
+    syncMsg.textContent = 'Error: ' + s.error;
+    return false;
+  }
+  if (s.cancelled) {
+    syncBar.hidden = true;
+    syncMsg.textContent = 'Sync cancelado. Se puede reanudar.';
+  } else if (s.finished) {
+    syncBar.hidden = false;
+    syncBar.value = 100;
+    syncMsg.textContent = `Sync listo: ${s.new} nuevos, ${s.reports} reportes`;
+    reloadLink.hidden = false;
+  }
+  return false;
+}
+
+async function request(url, opts = {}) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    return await fetch(url, { ...opts, signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function poll() {
+  try {
+    const r = await request('/sync/status');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const s = await r.json();
+    if (render(s)) pollTimer = setTimeout(poll, 1500);
+  } catch (e) {
+    syncMsg.textContent = 'No se pudo consultar el sync. Reintentando…';
+    syncBtn.disabled = false;
+    pollTimer = setTimeout(poll, 4000);
+  }
+}
+
+syncBtn.addEventListener('click', async () => {
+  syncBtn.disabled = true;
+  syncMsg.textContent = 'Iniciando sync…';
+  try {
+    const r = await request('/sync', { method: 'POST' });
+    const s = await r.json();
+    if (!r.ok) throw new Error(s.error || 'No se pudo iniciar');
+    clearTimeout(pollTimer);
+    if (render(s)) pollTimer = setTimeout(poll, 800);
+  } catch (e) {
+    syncBtn.disabled = false;
+    syncMsg.textContent = 'No se pudo iniciar: ' + e.message;
+  }
+});
+
+cancelBtn.addEventListener('click', async () => {
+  cancelBtn.disabled = true;
+  syncMsg.textContent = 'Cancelando…';
+  try {
+    await request('/sync/cancel', { method: 'POST' });
+  } catch (e) {
+    syncMsg.textContent = 'No se pudo cancelar.';
+  } finally {
+    cancelBtn.disabled = false;
+  }
+});
+
+document.querySelector('form.search').addEventListener('submit', () => {
+  document.body.classList.add('loading');
+});
+
+if (active) pollTimer = setTimeout(poll, 500);
+</script>
 {% endblock %}

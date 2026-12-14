@@ -8,6 +8,7 @@ if not exist .venv\Scripts\pyinstaller.exe (
 .venv\Scripts\pyinstaller --noconfirm --clean --windowed ^
   --name ciberguajiro-correos ^
   --add-data "app\templates;app\templates" ^
+  --hidden-import app.sync_worker ^
   --exclude-module numpy --exclude-module Cython --exclude-module gevent ^
   --exclude-module yaml --exclude-module lxml ^
   desktop.py
